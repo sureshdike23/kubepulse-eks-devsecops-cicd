@@ -50,7 +50,76 @@ flowchart TB
 
 ---
 
-## 3. Complete Cleanup Guide (How to Delete Everything & Stop All Charges)
+## 3. Step-by-Step Deployment Walkthrough
+
+### Step 1: Install Local CLI Tools (Mac Terminal)
+```bash
+brew install awscli kubectl helm gh trivy tfsec checkov
+brew tap hashicorp/tap && brew install hashicorp/tap/terraform
+brew install --cask docker
+```
+
+### Step 2: Configure AWS CLI & Create State Bucket + Secret (Mac Terminal)
+```bash
+aws configure --profile samu_d   # Region: ap-south-1, Output: json
+export AWS_PROFILE=samu_d AWS_REGION=ap-south-1 AWS_DEFAULT_REGION=ap-south-1
+ACCOUNT_ID=\$(aws sts get-caller-identity --query Account --output text)
+STATE_BUCKET="kubepulse-tfstate-\${ACCOUNT_ID}-ap-south-1"
+
+aws s3api create-bucket --bucket "\$STATE_BUCKET" --create-bucket-configuration LocationConstraint=ap-south-1
+aws s3api put-bucket-versioning --bucket "\$STATE_BUCKET" --versioning-configuration Status=Enabled
+aws s3api put-public-access-block --bucket "\$STATE_BUCKET" --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+
+read -rs "GRAFANA_PW?Enter Grafana password (no commas): "; echo
+aws ssm put-parameter --name /kubepulse/grafana_admin_password --type SecureString --value "\$GRAFANA_PW"
+unset GRAFANA_PW
+export TF_VAR_grafana_admin_password="\$(aws ssm get-parameter --name /kubepulse/grafana_admin_password --with-decryption --query Parameter.Value --output text)"
+```
+
+### Step 3: Bootstrap Terraform & Confirm SNS Email (Mac Terminal + Gmail)
+```bash
+cd terraform
+cp terraform.tfvars.example terraform.tfvars   # Fill in approval_email, github_owner, state_bucket_name
+terraform init -backend-config="bucket=\$STATE_BUCKET" -backend-config="key=kubepulse/terraform.tfstate" -backend-config="region=ap-south-1"
+terraform apply
+```
+*(Open your email inbox and click **Confirm subscription** on the AWS SNS email.)*
+
+### Step 4: Set Default `gp3` StorageClass & Push to AWS CodeCommit (Mac Terminal)
+```bash
+aws eks update-kubeconfig --region ap-south-1 --name kubepulse-eks
+kubectl apply -f - << 'YAML'
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: gp3
+  annotations:
+    storageclass.kubernetes.io/is-default-class: "true"
+provisioner: https://aws.com
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true
+parameters:
+  type: gp3
+YAML
+
+cd ..
+pip3 install git-remote-codecommit
+git add -A && git commit -m "Deploy KubePulse EKS DevSecOps platform"
+git remote add codecommit codecommit::ap-south-1://samu_d@kubepulse-eks-devsecops-cicd
+git push codecommit main
+```
+
+### Step 5: Approve Pipeline & Get Live URLs (AWS Console + Mac Terminal)
+1. Open **AWS CodePipeline -> `kubepulse-pipeline`** (`ap-south-1`), wait for **Stage 1 (`Security_Build_Plan`)** to pass, and click **Review -> Approve** on **Stage 2 (`Manual_Approval`)**.
+2. Once **Stage 3 (`Deploy`)** finishes, get your live URLs:
+```bash
+echo "KubePulse App URL: \$(kubectl -n kubepulse get svc kubepulse -o jsonpath='http://{.status.loadBalancer.ingress[0].hostname}')"
+echo "Grafana URL:       \$(kubectl -n monitoring get svc kps-grafana -o jsonpath='http://{.status.loadBalancer.ingress[0].hostname}')"
+```
+
+---
+
+## 4. Complete Cleanup Guide (How to Delete Everything & Stop All Charges)
 
 Run these **4 steps in order** whenever you finish testing so AWS stops billing immediately:
 
@@ -67,7 +136,7 @@ sleep 30
 
 ### Step B: Destroy All Terraform AWS Resources (~10–15 minutes)
 ```bash
-export TF_VAR_grafana_admin_password="\$(aws ssm get-parameter --name /kubepulse/grafana_admin_password --with-decryption --query Parameter.Value --output text)"
+export TF_VAR_grafana_admin_password="$(aws ssm get-parameter --name /kubepulse/grafana_admin_password --with-decryption --query Parameter.Value --output text)"
 cd ~/Desktop/my-claude-projects/kubepulse-eks-devsecops-cicd/terraform
 terraform destroy -auto-approve
 cd ..
@@ -75,18 +144,18 @@ cd ..
 
 ### Step C: Delete the Manual Secret & S3 State Bucket
 ```bash
-ACCOUNT_ID=\$(aws sts get-caller-identity --query Account --output text)
-STATE_BUCKET="kubepulse-tfstate-\${ACCOUNT_ID}-ap-south-1"
+ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+STATE_BUCKET="kubepulse-tfstate-${ACCOUNT_ID}-ap-south-1"
 
 aws ssm delete-parameter --name /kubepulse/grafana_admin_password
 
 python3 -c "
 import boto3
 s3 = boto3.resource('s3', region_name='ap-south-1')
-b = s3.Bucket('\$STATE_BUCKET')
+b = s3.Bucket('$STATE_BUCKET')
 b.object_versions.delete()
 b.delete()
-print('Deleted bucket:', '\$STATE_BUCKET')
+print('Deleted bucket:', '$STATE_BUCKET')
 "
 ```
 
