@@ -1,6 +1,6 @@
 # KubePulse: Ultra-Simple Setup, Architecture & Cleanup Guide
 
-> **For Beginners & Students:** Every step below is explained in plain English so anyone can deploy this cloud project from scratch and delete everything cleanly afterward so it costs **$0**.
+> **For Beginners & Students:** Every step below is explained in plain English with exact locations (**Mac Terminal** vs. **Web Browser**) so anyone can deploy this cloud project from scratch and delete everything cleanly afterward so it costs **$0**.
 
 ---
 
@@ -8,7 +8,7 @@
 
 ```mermaid
 flowchart TB
-    subgraph LOCAL["1. Your Computer (Developer)"]
+    subgraph LOCAL["1. Your Computer (Mac Terminal)"]
         CODE["App + Terraform + K8s Code"]
         TF_BOOT["Bootstrap: terraform apply"]
     end
@@ -95,7 +95,7 @@ metadata:
   name: gp3
   annotations:
     storageclass.kubernetes.io/is-default-class: "true"
-provisioner: https://aws.com
+provisioner: ebs.csi.aws.com
 volumeBindingMode: WaitForFirstConsumer
 allowVolumeExpansion: true
 parameters:
@@ -121,10 +121,9 @@ echo "Grafana URL:       \$(kubectl -n monitoring get svc kps-grafana -o jsonpat
 
 ## 4. Complete Cleanup Guide (How to Delete Everything & Stop All Charges)
 
-Run these **4 steps in order** whenever you finish testing so AWS stops billing immediately:
+> **Important:** Always run **Step A** before **Step B** so Kubernetes deletes the AWS LoadBalancers before Terraform destroys the VPC network.
 
-### Step A: Delete Kubernetes LoadBalancers First
-*(Must be done before Terraform destroy so AWS can delete the VPC network.)*
+### Step A: Delete Kubernetes LoadBalancers First (Mac Terminal)
 ```bash
 export AWS_PROFILE=samu_d AWS_REGION=ap-south-1 AWS_DEFAULT_REGION=ap-south-1
 aws eks update-kubeconfig --region ap-south-1 --name kubepulse-eks
@@ -134,36 +133,36 @@ kubectl delete svc kps-grafana -n monitoring --ignore-not-found
 sleep 30
 ```
 
-### Step B: Destroy All Terraform AWS Resources (~10–15 minutes)
+### Step B: Destroy All Terraform AWS Resources (~10–15 minutes, Mac Terminal)
 ```bash
-export TF_VAR_grafana_admin_password="$(aws ssm get-parameter --name /kubepulse/grafana_admin_password --with-decryption --query Parameter.Value --output text)"
-cd ~/Desktop/my-claude-projects/kubepulse-eks-devsecops-cicd/terraform
+export TF_VAR_grafana_admin_password="\$(aws ssm get-parameter --name /kubepulse/grafana_admin_password --with-decryption --query Parameter.Value --output text)"
+cd terraform
 terraform destroy -auto-approve
 cd ..
 ```
 
-### Step C: Delete the Manual Secret & S3 State Bucket
+### Step C: Delete the Manual SSM Secret & S3 State Bucket (Mac Terminal)
 ```bash
-ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
-STATE_BUCKET="kubepulse-tfstate-${ACCOUNT_ID}-ap-south-1"
+ACCOUNT_ID=\$(aws sts get-caller-identity --query Account --output text)
+STATE_BUCKET="kubepulse-tfstate-\${ACCOUNT_ID}-ap-south-1"
 
 aws ssm delete-parameter --name /kubepulse/grafana_admin_password
 
 python3 -c "
 import boto3
 s3 = boto3.resource('s3', region_name='ap-south-1')
-b = s3.Bucket('$STATE_BUCKET')
+b = s3.Bucket('\$STATE_BUCKET')
 b.object_versions.delete()
 b.delete()
-print('Deleted bucket:', '$STATE_BUCKET')
+print('Deleted bucket:', '\$STATE_BUCKET')
 "
 ```
 
-### Step D: Verify Zero Leftover Resources ($0 Cost Check)
+### Step D: Final $0 Cost Verification Check (Mac Terminal)
+All 4 commands must return `[]` (empty list):
 ```bash
 aws eks list-clusters --region ap-south-1
 aws ec2 describe-nat-gateways --region ap-south-1 --filter Name=state,Values=available,pending --query 'NatGateways[].NatGatewayId'
 aws elbv2 describe-load-balancers --region ap-south-1 --query 'LoadBalancers[].LoadBalancerName'
 aws elb describe-load-balancers --region ap-south-1 --query 'LoadBalancerDescriptions[].LoadBalancerName'
 ```
-*(All 4 commands must output `[]`.)*
