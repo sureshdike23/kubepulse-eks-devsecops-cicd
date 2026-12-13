@@ -19,7 +19,7 @@ phases:
         grep " tfsec-linux-amd64$" tfsec_checksums.txt | sha256sum -c -
         install -m 0755 tfsec-linux-amd64 "$HOME/bin/tfsec"
         # --- Trivy (checksum verified)
-        curl -sfL https://githubusercontent.com | sh -s -- -b "$HOME/bin"
+        curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b "$HOME/bin"
         # --- Checkov
         pip install --quiet checkov
       - export PATH="$HOME/bin:$PATH"; terraform version; tfsec --version; trivy --version; checkov --version
