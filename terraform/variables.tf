@@ -64,7 +64,7 @@ variable "ecr_image_retention_count" {
 }
 
 variable "eks_version" {
-  description = "EKS Kubernetes version (spec requires 1.30+)."
+  description = "EKS Kubernetes version (default 1.32; spec requires 1.30+)."
   type        = string
   default     = "1.32"
 }

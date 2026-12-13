@@ -22,7 +22,7 @@ terraform {
 }
 
 # Helm/Kubernetes authenticate with a short-lived token from the AWS CLI
-# (uses the same credentials as the aws provider, i.e. samu_d).
+# (uses the same credentials as the aws provider, the IAM user you configured).
 provider "helm" {
   kubernetes {
     host                   = module.eks.cluster_endpoint
@@ -55,7 +55,7 @@ provider "aws" {
       Project     = var.project_name
       Environment = var.environment
       ManagedBy   = "terraform"
-      Owner       = "samu_d"
+      Owner       = "terraform"
     }
   }
 }
