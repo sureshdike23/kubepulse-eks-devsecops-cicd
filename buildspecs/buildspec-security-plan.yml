@@ -1,0 +1,75 @@
+# Stage 1 - Security, Build & Plan (CodeBuild project: kubepulse-security-plan)
+# Env vars (STATE_BUCKET, ECR_REPO_URL, TF_VERSION, ...) are injected by the cicd Terraform module.
+# TF_VAR_grafana_admin_password comes from SSM Parameter Store (PARAMETER_STORE env var).
+version: 0.2
+
+phases:
+  install:
+    commands:
+      - |
+        mkdir -p "$HOME/bin" /tmp/dl && cd /tmp/dl
+        # --- Terraform (checksum verified)
+        curl -sSfLO "https://releases.hashicorp.com/terraform/${TF_VERSION}/terraform_${TF_VERSION}_linux_amd64.zip"
+        curl -sSfLO "https://releases.hashicorp.com/terraform/${TF_VERSION}/terraform_${TF_VERSION}_SHA256SUMS"
+        grep "terraform_${TF_VERSION}_linux_amd64.zip" "terraform_${TF_VERSION}_SHA256SUMS" | sha256sum -c -
+        unzip -oq "terraform_${TF_VERSION}_linux_amd64.zip" -d "$HOME/bin"
+        # --- tfsec (checksum verified)
+        curl -sSfLO "https://github.com/aquasecurity/tfsec/releases/download/v${TFSEC_VERSION}/tfsec-linux-amd64"
+        curl -sSfLO "https://github.com/aquasecurity/tfsec/releases/download/v${TFSEC_VERSION}/tfsec_checksums.txt"
+        grep " tfsec-linux-amd64$" tfsec_checksums.txt | sha256sum -c -
+        install -m 0755 tfsec-linux-amd64 "$HOME/bin/tfsec"
+        # --- Trivy (checksum verified)
+        curl -sSfLO "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+        curl -sSfLO "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_checksums.txt"
+        grep "trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" "trivy_${TRIVY_VERSION}_checksums.txt" | sha256sum -c -
+        tar -xzf "trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" -C "$HOME/bin" trivy
+        # --- Checkov
+        pip install --quiet checkov
+      - export PATH="$HOME/bin:$PATH"; terraform version; tfsec --version; trivy --version; checkov --version
+
+  pre_build:
+    commands:
+      - export PATH="$HOME/bin:$PATH"
+      - cd "$CODEBUILD_SRC_DIR"
+      - echo "== Shift-left checks on terraform/"
+      - terraform -chdir=terraform fmt -check -recursive
+      - |
+        terraform -chdir=terraform init -input=false \
+          -backend-config="bucket=${STATE_BUCKET}" \
+          -backend-config="key=${STATE_KEY}" \
+          -backend-config="region=${AWS_DEFAULT_REGION}"
+      - terraform -chdir=terraform validate
+      - tfsec terraform --minimum-severity HIGH --no-colour
+      - checkov -d terraform --framework terraform --quiet --compact
+      - aws ecr get-login-password --region "$AWS_DEFAULT_REGION" | docker login --username AWS --password-stdin "${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_DEFAULT_REGION}.amazonaws.com"
+      # Unique tag per build: short commit + build number
+      - IMAGE_TAG="$(echo "${CODEBUILD_RESOLVED_SOURCE_VERSION:-nosha}" | cut -c1-8)-${CODEBUILD_BUILD_NUMBER}"
+      - echo "$IMAGE_TAG" > imageTag.txt
+      - echo "Image tag $IMAGE_TAG"
+
+  build:
+    commands:
+      - export PATH="$HOME/bin:$PATH"
+      - IMAGE_TAG="$(cat imageTag.txt)"
+      - docker build -t "kubepulse:${IMAGE_TAG}" app/
+      - echo "== Trivy image scan (fails on CRITICAL)"
+      - trivy image --exit-code 1 --severity CRITICAL --no-progress "kubepulse:${IMAGE_TAG}"
+      - echo "== Push to ECR (only reached if the scan passed)"
+      - docker tag "kubepulse:${IMAGE_TAG}" "${ECR_REPO_URL}:${IMAGE_TAG}"
+      - docker push "${ECR_REPO_URL}:${IMAGE_TAG}"
+      - echo "== Terraform plan (reviewed at the manual approval stage)"
+      - terraform -chdir=terraform plan -input=false -out=tfplan
+      # Human-readable plan in the build log, for the approver
+      - terraform -chdir=terraform show -no-color tfplan | tail -n 200
+
+  post_build:
+    commands:
+      - echo "Stage 1 finished with status ${CODEBUILD_BUILD_SUCCEEDING}"
+
+# The saved plan can contain sensitive values (e.g. Grafana password). The artifact
+# bucket is KMS-encrypted, private and expires objects after 7 days.
+artifacts:
+  files:
+    - terraform/tfplan
+    - terraform/.terraform.lock.hcl
+    - imageTag.txt

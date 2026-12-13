@@ -1,0 +1,25 @@
+# grafana/loki-stack values (release name: loki, namespace: monitoring)
+# Note: loki-stack is marked legacy upstream but is the chart named in PROJECT_SPEC.md.
+loki:
+  enabled: true
+  persistence:
+    enabled: true
+    size: 2Gi
+  config:
+    table_manager:
+      retention_deletes_enabled: true
+      retention_period: 24h
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { memory: 384Mi }
+
+promtail:
+  enabled: true
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 128Mi }
+
+grafana:
+  enabled: false
+prometheus:
+  enabled: false

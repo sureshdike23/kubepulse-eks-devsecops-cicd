@@ -1,0 +1,58 @@
+{
+  "uid": "kubepulse-overview",
+  "title": "KubePulse Overview",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "time": { "from": "now-30m", "to": "now" },
+  "tags": ["kubepulse"],
+  "panels": [
+    {
+      "id": 1, "type": "timeseries", "title": "Request rate (req/s)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "sum by (path) (rate(kubepulse_requests_total[1m]))", "legendFormat": "{{path}}" }]
+    },
+    {
+      "id": 2, "type": "timeseries", "title": "p95 latency (s)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "targets": [{ "refId": "A", "expr": "histogram_quantile(0.95, sum by (le, path) (rate(kubepulse_request_duration_seconds_bucket[1m])))", "legendFormat": "{{path}}" }]
+    },
+    {
+      "id": 3, "type": "stat", "title": "Simulated cost (USD/hr)",
+      "gridPos": { "h": 6, "w": 6, "x": 0, "y": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "currencyUSD" }, "overrides": [] },
+      "targets": [{ "refId": "A", "expr": "max(kubepulse_simulated_cost_usd)" }]
+    },
+    {
+      "id": 4, "type": "gauge", "title": "Pod CPU efficiency",
+      "gridPos": { "h": 6, "w": 6, "x": 6, "y": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1 }, "overrides": [] },
+      "targets": [{ "refId": "A", "expr": "max(kubepulse_pod_cpu_efficiency)" }]
+    },
+    {
+      "id": 5, "type": "timeseries", "title": "Pod CPU (cores)",
+      "gridPos": { "h": 6, "w": 6, "x": 12, "y": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "sum by (pod) (rate(container_cpu_usage_seconds_total{namespace=\"kubepulse\",container!=\"\"}[2m]))", "legendFormat": "{{pod}}" }]
+    },
+    {
+      "id": 6, "type": "timeseries", "title": "Pod memory (bytes)",
+      "gridPos": { "h": 6, "w": 6, "x": 18, "y": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "bytes" }, "overrides": [] },
+      "targets": [{ "refId": "A", "expr": "sum by (pod) (container_memory_working_set_bytes{namespace=\"kubepulse\",container!=\"\"})", "legendFormat": "{{pod}}" }]
+    },
+    {
+      "id": 7, "type": "logs", "title": "KubePulse logs (Loki)",
+      "gridPos": { "h": 10, "w": 24, "x": 0, "y": 14 },
+      "datasource": { "type": "loki", "uid": "loki" },
+      "options": { "showTime": true, "wrapLogMessage": true, "sortOrder": "Descending" },
+      "targets": [{ "refId": "A", "expr": "{namespace=\"kubepulse\"}" }]
+    }
+  ]
+}

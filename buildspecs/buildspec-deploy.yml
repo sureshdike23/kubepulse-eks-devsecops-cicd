@@ -1,0 +1,72 @@
+# Stage 2 - Deploy (CodeBuild project: kubepulse-deploy). Runs only after manual approval.
+# Inputs: primary source (repo) + secondary artifact "plan_out" (tfplan, lock file, imageTag.txt).
+version: 0.2
+
+env:
+  variables:
+    KUBECTL_VERSION: "v1.31.4"
+
+phases:
+  install:
+    commands:
+      - |
+        mkdir -p "$HOME/bin" /tmp/dl && cd /tmp/dl
+        curl -sSfLO "https://releases.hashicorp.com/terraform/${TF_VERSION}/terraform_${TF_VERSION}_linux_amd64.zip"
+        curl -sSfLO "https://releases.hashicorp.com/terraform/${TF_VERSION}/terraform_${TF_VERSION}_SHA256SUMS"
+        grep "terraform_${TF_VERSION}_linux_amd64.zip" "terraform_${TF_VERSION}_SHA256SUMS" | sha256sum -c -
+        unzip -oq "terraform_${TF_VERSION}_linux_amd64.zip" -d "$HOME/bin"
+        curl -sSfLO "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
+        curl -sSfLO "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl.sha256"
+        echo "$(cat kubectl.sha256)  kubectl" | sha256sum -c -
+        install -m 0755 kubectl "$HOME/bin/kubectl"
+      - export PATH="$HOME/bin:$PATH"; terraform version; kubectl version --client
+
+  pre_build:
+    commands:
+      - export PATH="$HOME/bin:$PATH"
+      - cd "$CODEBUILD_SRC_DIR"
+      # Bring in the plan approved at Stage 1 (secondary input artifact)
+      - PLAN_DIR="$CODEBUILD_SRC_DIR_plan_out"
+      - cp "$PLAN_DIR/terraform/tfplan" terraform/tfplan
+      - cp "$PLAN_DIR/terraform/.terraform.lock.hcl" terraform/.terraform.lock.hcl
+      - IMAGE_TAG="$(cat "$PLAN_DIR/imageTag.txt")"
+      - echo "Deploying image tag $IMAGE_TAG"
+      - |
+        terraform -chdir=terraform init -input=false \
+          -backend-config="bucket=${STATE_BUCKET}" \
+          -backend-config="key=${STATE_KEY}" \
+          -backend-config="region=${AWS_DEFAULT_REGION}"
+
+  build:
+    commands:
+      - export PATH="$HOME/bin:$PATH"
+      - PLAN_DIR="$CODEBUILD_SRC_DIR_plan_out"
+      - IMAGE_TAG="$(cat "$PLAN_DIR/imageTag.txt")"
+      - echo "== terraform apply (the exact plan a human approved; fails if state changed since)"
+      - terraform -chdir=terraform apply -input=false tfplan
+      - echo "== kubeconfig"
+      - aws eks update-kubeconfig --region "$AWS_DEFAULT_REGION" --name "$CLUSTER_NAME"
+      - echo "== Deploy KubePulse manifests"
+      - kubectl kustomize k8s/base | sed "s|ECR_URL:TAG|${ECR_REPO_URL}:${IMAGE_TAG}|g" | kubectl apply -f -
+      - kubectl apply -f k8s/monitoring/servicemonitor.yaml
+      - kubectl -n kubepulse rollout status deployment/kubepulse --timeout=300s
+
+  post_build:
+    commands:
+      - export PATH="$HOME/bin:$PATH"
+      - |
+        wait_for_lb() { # $1=namespace $2=service
+          for i in $(seq 1 40); do
+            host="$(kubectl -n "$1" get svc "$2" -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || true)"
+            if [ -n "$host" ]; then echo "$host"; return 0; fi
+            sleep 15
+          done
+          return 1
+        }
+        APP_HOST="$(wait_for_lb kubepulse kubepulse || echo '<pending - check: kubectl -n kubepulse get svc>')"
+        GRAFANA_HOST="$(wait_for_lb monitoring kps-grafana || echo '<pending - check: kubectl -n monitoring get svc>')"
+        echo "=============================================="
+        echo "KubePulse Web App URL : http://${APP_HOST}"
+        echo "Grafana Dashboard URL : http://${GRAFANA_HOST}   (user: admin)"
+        echo "(load balancer DNS can take 2-3 minutes to start resolving)"
+        echo "=============================================="
