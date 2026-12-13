@@ -3,6 +3,7 @@ data "aws_partition" "current" {}
 
 # ---------------------------------------------------------------- KMS (secrets)
 resource "aws_kms_key" "eks" {
+  # checkov:skip=CKV2_AWS_64: Default AWS KMS key policy delegates access control to scoped IAM roles
   description             = "${var.cluster_name} EKS secrets encryption"
   deletion_window_in_days = 7
   enable_key_rotation     = true

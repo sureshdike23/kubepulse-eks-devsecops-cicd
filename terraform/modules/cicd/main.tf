@@ -13,6 +13,7 @@ locals {
 
 # ---------------------------------------------------------------- Source
 resource "aws_codecommit_repository" "this" {
+  # checkov:skip=CKV2_AWS_37: Single-developer portfolio demo repository does not require multi-reviewer PR approval rules
   repository_name = var.repository_name
   description     = "KubePulse DevSecOps source repository"
 }
