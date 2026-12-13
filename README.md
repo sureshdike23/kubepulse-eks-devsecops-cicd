@@ -2,6 +2,28 @@
 
 KubePulse is a small FastAPI app (a Kubernetes pod cost-efficiency and SRE health dashboard) deployed to **Amazon EKS** through a fully AWS-native, security-gated CI/CD pipeline, with **Prometheus, Loki and Grafana** for observability. Everything is Terraform, region **ap-south-1 (Mumbai)**, and designed to be created and destroyed in minutes.
 
+## Executive Overview: What Is KubePulse?
+
+**KubePulse** is an automated cloud cost-optimization (**FinOps**) and service reliability platform built on **Amazon Web Services (AWS)**. It monitors containerized workloads running on Kubernetes (**Amazon EKS**), identifies wasted cloud compute capacity in real time, and delivers application and infrastructure updates through a fully automated, security-gated release pipeline.
+
+### Real-World Business Benefits
+
+| Business Goal | How KubePulse Solves It |
+| :--- | :--- |
+| **Lower Cloud Spending (FinOps)** | Engineering teams often over-provision CPU and memory "just to be safe," paying for idle compute. KubePulse compares allocated capacity against actual utilization and calculates exact hourly dollar waste so teams can right-size workloads and reduce cloud spend. |
+| **Faster, Safer Software Releases** | Every change passes automated infrastructure and container vulnerability gates before deployment—blocking critical security risks before production while eliminating error-prone manual releases. |
+| **Built-In Governance & Audit Control** | A mandatory human approval gate pauses deployments and notifies stakeholders via email before live changes occur, satisfying enterprise change-management and compliance policies. |
+| **Reduced Downtime & Faster Root-Cause Analysis** | Unified observability dashboards combine live traffic metrics and structured logs in a single view, helping teams detect latency spikes or bottlenecks in seconds. |
+| **Repeatable, Zero-Waste Environments** | 100% of the cloud stack is defined as code, enabling teams to spin up identical environments in minutes and tear them down cleanly afterward to prevent forgotten cloud bills. |
+
+### How to Use KubePulse (3 Simple Steps)
+
+1. **Analyze Cloud Efficiency & Savings (KubePulse Web UI):** Open the KubePulse dashboard to inspect active workloads, CPU efficiency percentages, and hourly idle cost—and adjust the interactive resource sliders to model projected savings before resizing.
+2. **Validate System Resilience (Fault & Load Simulation):** Trigger **Simulate Traffic Spike** or **Inject Latency** controls to safely test alerting, autoscaling, and response times under simulated stress.
+3. **Monitor Live Telemetry & Logs (Grafana Observability):** Open the **KubePulse Overview** dashboard in Grafana to track request throughput, latency histograms, cost trends, and searchable application logs in real time.
+
+---
+
 ## Contents
 1. [Architecture](#architecture)
 2. [What you get](#what-you-get)
